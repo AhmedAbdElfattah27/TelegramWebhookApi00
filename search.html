@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <title>عرض فواتير المورد</title>
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background: #f8f9fa;
+      margin: 0; padding: 20px;
+      direction: rtl;
+    }
+    .container {
+      max-width: 900px;
+      margin: auto;
+      background: white;
+      padding: 25px;
+      border-radius: 10px;
+      box-shadow: 0 0 15px rgba(0,0,0,0.15);
+    }
+    h1 {
+      text-align: center;
+      color: #4b0082;
+      margin-bottom: 20px;
+    }
+    label, select {
+      font-size: 16px;
+      display: block;
+      margin-top: 15px;
+      width: 100%;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    table {
+      width: 100%;
+      margin-top: 25px;
+      border-collapse: collapse;
+      font-size: 16px;
+      text-align: center;
+    }
+    th, td {
+      padding: 12px;
+      border: 1px solid #ddd;
+    }
+    .info-box {
+      background: #f1f3f5;
+      padding: 15px;
+      margin-top: 15px;
+      border-radius: 6px;
+      min-height: 80px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📄 فواتير المورد</h1>
+    <div id="supplierInfo" class="info-box">جارِ التحميل...</div>
+
+    <label for="invoiceSelect">اختر رقم الفاتورة:</label>
+    <select id="invoiceSelect" disabled onchange="loadInvoiceDetails()">
+      <option value="">-- اختر الفاتورة --</option>
+    </select>
+
+    <table>
+      <thead>
+        <tr>
+          <th>اسم المنتج</th>
+          <th>الكمية</th>
+          <th>السعر</th>
+          <th>الإجمالي</th>
+        </tr>
+      </thead>
+      <tbody id="invoiceDetailsBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://nauronupvqmzuxaiwmlf.supabase.co";
+    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5hdXJvbnFtenV4YWl3bWxmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTIxNzQwMTMsImV4cCI6MjA2Nzc1MDAxM30.-EdQhyzGAH5AiqEsTBTpIIBbTWTDcyJLj1O_HvSGGZM";
+
+    const headers = {
+      apikey: SUPABASE_KEY,
+      Authorization: "Bearer " + SUPABASE_KEY,
+      "Content-Type": "application/json"
+    };
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const supplierName = urlParams.get("supplier");
+
+    const supplierInfoDiv = document.getElementById("supplierInfo");
+    const invoiceSelect = document.getElementById("invoiceSelect");
+    const invoiceDetailsBody = document.getElementById("invoiceDetailsBody");
+
+    let currentSupplierId = null;
+
+    async function fetchSupplierAndInvoices() {
+      if (!supplierName) {
+        supplierInfoDiv.innerText = "❌ لم يتم تمرير اسم المورد في الرابط.";
+        return;
+      }
+
+      try {
+        // جلب المورد
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/suppliers?name=eq.${encodeURIComponent(supplierName)}`, { headers });
+        const data = await res.json();
+
+        if (!data.length) {
+          supplierInfoDiv.innerText = "❌ لم يتم العثور على المورد.";
+          return;
+        }
+
+        const supplier = data[0];
+        currentSupplierId = supplier.id;
+
+        supplierInfoDiv.innerHTML = `
+          🧾 <strong>الاسم:</strong> ${supplier.name} <br/>
+          ☎️ <strong>الهاتف:</strong> ${supplier.phone} <br/>
+          📍 <strong>العنوان:</strong> ${supplier.address}
+        `;
+
+        // جلب فواتير المورد
+        const invRes = await fetch(`${SUPABASE_URL}/rest/v1/purchaseinvoices?supplierid=eq.${currentSupplierId}`, { headers });
+        const invoices = await invRes.json();
+
+        if (!invoices.length) {
+          invoiceSelect.innerHTML = `<option>لا توجد فواتير لهذا المورد</option>`;
+          invoiceSelect.disabled = true;
+          return;
+        }
+
+        invoiceSelect.disabled = false;
+        invoiceSelect.innerHTML = `<option value="">-- اختر الفاتورة --</option>`;
+        invoices.forEach(inv => {
+          const option = document.createElement("option");
+          option.value = inv.id;
+          option.textContent = `فاتورة رقم ${inv.id} - ${inv.invoicedate.slice(0,10)}`;
+          invoiceSelect.appendChild(option);
+        });
+
+      } catch (error) {
+        supplierInfoDiv.innerText = "❌ حدث خطأ أثناء تحميل بيانات المورد.";
+        console.error(error);
+      }
+    }
+
+    async function loadInvoiceDetails() {
+      const invoiceId = invoiceSelect.value;
+      invoiceDetailsBody.innerHTML = "";
+
+      if (!invoiceId) return;
+
+      try {
+        // جلب تفاصيل الفاتورة مع اسم المنتج
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/purchaseinvoicedetails?invoiceid=eq.${invoiceId}&select=*,products(name)`, { headers });
+        const details = await res.json();
+
+        if (!details.length) {
+          invoiceDetailsBody.innerHTML = `<tr><td colspan="4">لا توجد تفاصيل لهذه الفاتورة.</td></tr>`;
+          return;
+        }
+
+        details.forEach(item => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${item.products.name}</td>
+            <td>${item.quantity}</td>
+            <td>${item.priceperunit}</td>
+            <td>${item.totalprice}</td>
+          `;
+          invoiceDetailsBody.appendChild(tr);
+        });
+
+      } catch (error) {
+        invoiceDetailsBody.innerHTML = `<tr><td colspan="4">حدث خطأ أثناء تحميل التفاصيل.</td></tr>`;
+        console.error(error);
+      }
+    }
+
+    fetchSupplierAndInvoices();
+  </script>
+</body>
+</html>
